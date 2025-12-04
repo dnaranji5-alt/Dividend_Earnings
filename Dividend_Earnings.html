@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>FinMaster - Stock Analysis</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM (CDNJS for stability) -->
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    
+    <!-- Prop-Types (Dependency for some UMD builds) -->
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/prop-types/15.8.1/prop-types.min.js"></script>
+    
+    <!-- Recharts (CDNJS for stability) -->
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.12.7/Recharts.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        body {
+            background-color: #030712; /* gray-950 */
+            color: #f3f4f6;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        /* Custom Scrollbar */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #111827;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #4B5563;
+        }
+
+        /* Animation */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fadeIn {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // --- Library Integrity Check ---
+        if (!window.React || !window.ReactDOM || !window.Recharts) {
+            document.getElementById('root').innerHTML = `
+                <div class="flex items-center justify-center min-h-screen text-red-400 p-4 text-center">
+                    <div>
+                        <h2 class="text-xl font-bold mb-2">Library Load Error</h2>
+                        <p>External libraries (React or Recharts) failed to load.<br>Please check your internet connection or ad blocker.</p>
+                    </div>
+                </div>
+            `;
+            throw new Error("Required libraries (React, ReactDOM, Recharts) are missing from the window object.");
+        }
+
+        const { useState, useEffect, useMemo } = React;
+        const { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart, Area } = Recharts;
+
+        // --- Configuration ---
+        const API_KEY = 'gEZA1HnJ4wGa3bbLcjBluU43hr3T8GKs';
+        const BASE_URL = 'https://financialmodelingprep.com/stable';
+
+        // --- Icons (Inline SVGs for performance) ---
+        const Icons = {
+            Search: () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>,
+            Calendar: () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>,
+            DollarSign: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>,
+            TrendingUp: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>,
+            Activity: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>,
+            Loader2: ({size=24, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>,
+            AlertCircle: ({size=24, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>,
+            BarChart3: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>,
+            PieChart: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>,
+            Percent: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>,
+            Scale: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>,
+            Wallet: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>,
+            Landmark: ({size=20, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>,
+            Menu: ({size=24, className=""}) => <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+        };
+
+        // --- Helper Functions ---
+        const formatDate = (dateStr) => {
+            if (!dateStr) return 'N/A';
+            return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+        };
+
+        const formatCurrency = (val) => {
+            if (val === null || val === undefined) return '-';
+            return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
+        };
+
+        const formatCompactNumber = (number) => {
+            if (number === null || number === undefined) return 'N/A';
+            return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 }).format(number);
+        };
+
+        const getFutureDate = (days) => {
+            const date = new Date();
+            date.setDate(date.getDate() + days);
+            return date.toISOString().split('T')[0];
+        };
+
+        const getTodayDate = () => {
+            return new Date().toISOString().split('T')[0];
+        };
+
+        // --- UI Components ---
+        const Card = ({ children, className = '' }) => (
+            <div className={`bg-gray-800 border border-gray-700 rounded-xl shadow-lg overflow-hidden ${className}`}>
+                {children}
+            </div>
+        );
+
+        const StatBox = ({ label, value, subtext, icon: Icon, color = "text-blue-400" }) => (
+            <div className="bg-gray-700/50 p-4 rounded-lg border border-gray-600 flex items-start space-x-4 hover:bg-gray-700 transition-colors">
+                <div className={`p-3 rounded-full bg-gray-800 border border-gray-600 ${color} shrink-0`}>
+                    <Icon size={24} />
+                </div>
+                <div className="min-w-0">
+                    <p className="text-gray-400 text-sm font-medium mb-1 truncate">{label}</p>
+                    <h3 className="text-xl md:text-2xl font-bold text-white truncate">{value}</h3>
+                    {subtext && <p className="text-xs text-gray-500 mt-1 truncate">{subtext}</p>}
+                </div>
+            </div>
+        );
+
+        const SectionHeader = ({ title, icon: Icon }) => (
+            <div className="flex items-center space-x-2 mb-6 border-b border-gray-700 pb-2">
+                <Icon className="text-blue-500" size={20} />
+                <h2 className="text-lg md:text-xl font-bold text-gray-100">{title}</h2>
+            </div>
+        );
+
+        const LoadingState = () => (
+            <div className="flex flex-col items-center justify-center py-20 text-blue-400 animate-pulse">
+                <Icons.Loader2 size={48} className="animate-spin mb-4" />
+                <p className="text-gray-400 font-medium">Fetching financial data...</p>
+            </div>
+        );
+
+        const ErrorState = ({ message }) => (
+            <div className="flex flex-col items-center justify-center py-12 text-red-400 bg-red-900/10 rounded-xl border border-red-900/30 mx-4">
+                <Icons.AlertCircle size={48} className="mb-4" />
+                <p className="text-lg font-semibold">Unable to load data</p>
+                <p className="text-sm opacity-80 mt-2 text-center px-4">{message}</p>
+            </div>
+        );
+
+        // --- Main App Component ---
+        function App() {
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [ticker, setTicker] = useState('AAPL');
+            const [searchInput, setSearchInput] = useState('AAPL');
+            
+            // Data States
+            const [dividends, setDividends] = useState([]);
+            const [earnings, setEarnings] = useState([]);
+            const [ratios, setRatios] = useState([]);
+            const [income, setIncome] = useState([]);
+            const [balanceSheet, setBalanceSheet] = useState([]);
+            const [cashFlow, setCashFlow] = useState([]);
+            const [divCalendar, setDivCalendar] = useState([]);
+            const [earnCalendar, setEarnCalendar] = useState([]);
+            
+            const [loading, setLoading] = useState(false);
+            const [calendarLoading, setCalendarLoading] = useState(false);
+            const [error, setError] = useState(null);
+
+            // Fetch Stock Data
+            const fetchStockData = async (symbol) => {
+                setLoading(true);
+                setError(null);
+                try {
+                    const [divRes, earnRes, ratioRes, incRes, balRes, cfRes] = await Promise.all([
+                        fetch(`${BASE_URL}/dividends?symbol=${symbol}&apikey=${API_KEY}`),
+                        fetch(`${BASE_URL}/earnings?symbol=${symbol}&apikey=${API_KEY}`),
+                        fetch(`${BASE_URL}/ratios?symbol=${symbol}&period=quarter&limit=1&apikey=${API_KEY}`),
+                        fetch(`${BASE_URL}/income-statement?symbol=${symbol}&period=quarter&limit=20&apikey=${API_KEY}`),
+                        fetch(`${BASE_URL}/balance-sheet-statement?symbol=${symbol}&period=quarter&limit=1&apikey=${API_KEY}`),
+                        fetch(`${BASE_URL}/cash-flow-statement?symbol=${symbol}&period=quarter&limit=1&apikey=${API_KEY}`)
+                    ]);
+
+                    if (!divRes.ok || !earnRes.ok || !ratioRes.ok || !incRes.ok || !balRes.ok || !cfRes.ok) 
+                        throw new Error("Failed to fetch data");
+
+                    const [divData, earnData, ratioData, incData, balData, cfData] = await Promise.all([
+                        divRes.json(), earnRes.json(), ratioRes.json(), incRes.json(), balRes.json(), cfRes.json()
+                    ]);
+
+                    if (divData.length === 0 && earnData.length === 0 && ratioData.length === 0) {
+                        setError(`No data found for "${symbol}".`);
+                    } else {
+                        setDividends(divData);
+                        setEarnings(earnData);
+                        setRatios(ratioData);
+                        setIncome(incData);
+                        setBalanceSheet(balData);
+                        setCashFlow(cfData);
+                    }
+                } catch (err) {
+                    console.error(err);
+                    setError("Network error or API limit reached.");
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const fetchCalendars = async () => {
+                if (divCalendar.length > 0) return;
+                setCalendarLoading(true);
+                try {
+                    const today = getTodayDate();
+                    const nextWeek = getFutureDate(14);
+                    const [divCalRes, earnCalRes] = await Promise.all([
+                        fetch(`${BASE_URL}/dividends-calendar?from=${today}&to=${nextWeek}&apikey=${API_KEY}`),
+                        fetch(`${BASE_URL}/earnings-calendar?from=${today}&to=${nextWeek}&apikey=${API_KEY}`)
+                    ]);
+                    const divCalData = await divCalRes.json();
+                    const earnCalData = await earnCalRes.json();
+                    setDivCalendar(divCalData.sort((a,b) => new Date(a.date) - new Date(b.date)));
+                    setEarnCalendar(earnCalData.sort((a,b) => new Date(a.date) - new Date(b.date)));
+                } catch (err) {
+                    console.error(err);
+                } finally {
+                    setCalendarLoading(false);
+                }
+            };
+
+            useEffect(() => { fetchStockData(ticker); }, [ticker]);
+            useEffect(() => { if (activeTab === 'calendar') fetchCalendars(); }, [activeTab]);
+
+            const handleSearch = (e) => {
+                e.preventDefault();
+                if (searchInput.trim()) {
+                    setTicker(searchInput.toUpperCase().trim());
+                    setActiveTab('dashboard');
+                    // Dismiss keyboard on mobile
+                    if (document.activeElement) document.activeElement.blur();
+                }
+            };
+
+            // Metrics
+            const latestDiv = dividends[0];
+            const latestRatio = ratios[0];
+            const latestBalance = balanceSheet[0];
+            const latestCashFlow = cashFlow[0];
+
+            const dividendYield = latestRatio?.dividendYield != null ? (latestRatio.dividendYield * 100).toFixed(2) + '%' : 'N/A';
+            const freeCashFlow = latestCashFlow?.freeCashFlow != null ? formatCompactNumber(latestCashFlow.freeCashFlow) : 'N/A';
+            const totalDebt = latestBalance?.totalDebt != null ? formatCompactNumber(latestBalance.totalDebt) : 'N/A';
+            const cashEquiv = latestBalance?.cashAndCashEquivalents != null ? formatCompactNumber(latestBalance.cashAndCashEquivalents) : 'N/A';
+            const netMargin = latestRatio?.netProfitMargin != null ? (latestRatio.netProfitMargin * 100).toFixed(2) + '%' : 'N/A';
+
+            const mergedEarnings = useMemo(() => {
+                return earnings.map(earnItem => {
+                    const reportDate = new Date(earnItem.date);
+                    const matchedIncome = income.find(incItem => {
+                        const fiscalDate = new Date(incItem.date);
+                        const diffDays = (reportDate - fiscalDate) / (1000 * 60 * 60 * 24);
+                        return diffDays > 0 && diffDays < 100;
+                    });
+                    return {
+                        ...earnItem,
+                        eps: (earnItem.eps != null) ? earnItem.eps : matchedIncome?.eps,
+                        revenue: (earnItem.revenue != null) ? earnItem.revenue : matchedIncome?.revenue,
+                    };
+                });
+            }, [earnings, income]);
+
+            const chartDividends = useMemo(() => [...dividends].slice(0, 20).reverse().map(d => ({ date: d.date, dividend: d.adjDividend })), [dividends]);
+            const chartEarnings = useMemo(() => [...mergedEarnings].slice(0, 20).reverse().map(e => ({ date: e.date, eps: e.eps, estimate: e.epsEstimated })), [mergedEarnings]);
+
+            const renderDashboard = () => (
+                <div className="space-y-6 animate-fadeIn pb-20">
+                    {/* Stats */}
+                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+                        <StatBox label="Last Div" value={latestDiv ? formatCurrency(latestDiv.adjDividend) : 'N/A'} subtext={latestDiv ? `Ex: ${formatDate(latestDiv.date)}` : ''} icon={Icons.DollarSign} color="text-green-400" />
+                        <StatBox label="Div Yield" value={dividendYield} subtext="Annualized" icon={Icons.Percent} color="text-emerald-400" />
+                        <StatBox label="Free Cash Flow" value={freeCashFlow} subtext="Op - CapEx" icon={Icons.Activity} color="text-blue-400" />
+                        <StatBox label="Net Margin" value={netMargin} subtext="% of Rev" icon={Icons.PieChart} color="text-purple-400" />
+                        <StatBox label="Total Debt" value={totalDebt} subtext="Balance Sheet" icon={Icons.Wallet} color="text-red-400" />
+                        <StatBox label="Cash" value={cashEquiv} subtext="Liquidity" icon={Icons.Landmark} color="text-teal-400" />
+                    </div>
+
+                    {/* Charts */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <Card className="p-4 md:p-6">
+                            <SectionHeader title="Dividend History" icon={Icons.BarChart3} />
+                            <div className="h-64 w-full text-xs">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart data={chartDividends}>
+                                        <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                                        <XAxis dataKey="date" tick={{fill:'#9CA3AF'}} tickFormatter={(val)=>val.substring(0,4)} />
+                                        <YAxis tick={{fill:'#9CA3AF'}} domain={['auto', 'auto']} />
+                                        <Tooltip contentStyle={{backgroundColor:'#1F2937', border:'none', borderRadius:'8px'}} itemStyle={{color:'#E5E7EB'}} />
+                                        <Bar dataKey="dividend" fill="#10B981" name="Dividend ($)" radius={[4,4,0,0]} />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </Card>
+
+                        <Card className="p-4 md:p-6">
+                            <SectionHeader title="Earnings EPS" icon={Icons.TrendingUp} />
+                            <div className="h-64 w-full text-xs">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <ComposedChart data={chartEarnings}>
+                                        <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                                        <XAxis dataKey="date" tick={{fill:'#9CA3AF'}} tickFormatter={(val)=>val.substring(0,4)} />
+                                        <YAxis tick={{fill:'#9CA3AF'}} />
+                                        <Tooltip contentStyle={{backgroundColor:'#1F2937', border:'none', borderRadius:'8px'}} itemStyle={{color:'#E5E7EB'}} />
+                                        <Legend />
+                                        <Area type="monotone" dataKey="estimate" stroke="#9CA3AF" fill="#374151" fillOpacity={0.3} name="Est. EPS" />
+                                        <Line type="monotone" dataKey="eps" stroke="#3B82F6" strokeWidth={2} dot={{r:3}} name="Act. EPS" />
+                                    </ComposedChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </Card>
+                    </div>
+
+                    {/* Tables */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <Card className="p-0">
+                            <div className="p-4 border-b border-gray-700 bg-gray-800/50">
+                                <h3 className="font-semibold text-gray-200 flex items-center gap-2">
+                                    <Icons.DollarSign size={16} className="text-green-400"/> Recent Dividends
+                                </h3>
+                            </div>
+                            <div className="overflow-x-auto max-h-80 overflow-y-auto custom-scrollbar">
+                                <table className="w-full text-left text-sm text-gray-400 whitespace-nowrap">
+                                    <thead className="bg-gray-900 sticky top-0 text-gray-200">
+                                        <tr><th className="px-4 py-3">Ex-Date</th><th className="px-4 py-3">Pay Date</th><th className="px-4 py-3 text-right">Amount</th></tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-700">
+                                        {dividends.map((item, i) => (
+                                            <tr key={i} className="hover:bg-gray-700/50"><td className="px-4 py-3">{formatDate(item.date)}</td><td className="px-4 py-3">{formatDate(item.paymentDate)}</td><td className="px-4 py-3 text-right text-green-400 font-bold">{formatCurrency(item.adjDividend)}</td></tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </Card>
+                        <Card className="p-0">
+                            <div className="p-4 border-b border-gray-700 bg-gray-800/50">
+                                <h3 className="font-semibold text-gray-200 flex items-center gap-2">
+                                    <Icons.PieChart size={16} className="text-blue-400"/> Recent Earnings
+                                </h3>
+                            </div>
+                            <div className="overflow-x-auto max-h-80 overflow-y-auto custom-scrollbar">
+                                <table className="w-full text-left text-sm text-gray-400 whitespace-nowrap">
+                                    <thead className="bg-gray-900 sticky top-0 text-gray-200">
+                                        <tr><th className="px-4 py-3">Date</th><th className="px-4 py-3 text-right">Est. EPS</th><th className="px-4 py-3 text-right">Act. EPS</th><th className="px-4 py-3 text-right">Rev</th></tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-700">
+                                        {mergedEarnings.map((item, i) => {
+                                            const beat = item.eps != null && item.epsEstimated != null && item.eps >= item.epsEstimated;
+                                            return (
+                                                <tr key={i} className="hover:bg-gray-700/50">
+                                                    <td className="px-4 py-3">{formatDate(item.date)}</td>
+                                                    <td className="px-4 py-3 text-right">{item.epsEstimated?.toFixed(2)||'-'}</td>
+                                                    <td className={`px-4 py-3 text-right font-bold ${beat?'text-green-400':'text-red-400'}`}>{item.eps!=null?item.eps.toFixed(2):'-'}</td>
+                                                    <td className="px-4 py-3 text-right text-gray-500">{item.revenue?`$${(item.revenue/1e9).toFixed(1)}B`: '-'}</td>
+                                                </tr>
+                                            )
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </Card>
+                    </div>
+                </div>
+            );
+
+            const renderCalendar = () => (
+                <div className="space-y-6 animate-fadeIn pb-20">
+                     <div className="bg-blue-900/20 border border-blue-900/50 p-4 rounded-xl flex items-center space-x-3 text-blue-200">
+                        <Icons.AlertCircle size={24} className="shrink-0" />
+                        <p className="text-sm">Market events for the next 14 days (non-exhaustive).</p>
+                     </div>
+                     {calendarLoading ? <LoadingState /> : (
+                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                            {[ 
+                                { title: 'Upcoming Dividends', icon: Icons.DollarSign, data: divCalendar, key: 'dividend', valPrefix: '', col3: 'Amount' },
+                                { title: 'Upcoming Earnings', icon: Icons.Activity, data: earnCalendar, key: 'epsEstimated', valPrefix: 'Est: ', col3: 'Est. EPS' }
+                            ].map((section, idx) => (
+                                <div key={idx} className="space-y-3">
+                                    <div className="flex justify-between items-center"><h3 className="text-lg font-bold flex gap-2 items-center"><section.icon className="text-blue-400"/> {section.title}</h3><span className="text-xs bg-gray-800 px-2 py-1 rounded text-gray-400">{section.data.length} Events</span></div>
+                                    <div className="bg-gray-800 border border-gray-700 rounded-xl overflow-hidden shadow-lg h-[500px] flex flex-col">
+                                        <div className="overflow-y-auto flex-1 custom-scrollbar">
+                                            <table className="w-full text-left text-sm text-gray-400 whitespace-nowrap">
+                                                <thead className="bg-gray-900 sticky top-0 text-gray-200">
+                                                    <tr><th className="px-4 py-3">Sym</th><th className="px-4 py-3">Date</th><th className="px-4 py-3 text-right">{section.col3}</th></tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-gray-700">
+                                                    {section.data.map((item, i) => (
+                                                        <tr key={i} onClick={() => { setTicker(item.symbol); setActiveTab('dashboard'); window.scrollTo(0,0); }} className="hover:bg-gray-700/50 cursor-pointer">
+                                                            <td className="px-4 py-3 font-bold text-white">{item.symbol}</td>
+                                                            <td className="px-4 py-3">{formatDate(item.date)}</td>
+                                                            <td className="px-4 py-3 text-right font-mono text-green-400">
+                                                                {section.valPrefix}{item[section.key] !== undefined && item[section.key] !== null ? (typeof item[section.key] === 'number' ? item[section.key].toFixed(2) : item[section.key]) : '-'}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                         </div>
+                     )}
+                </div>
+            );
+
+            return (
+                <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
+                    <nav className="bg-gray-900 border-b border-gray-800 sticky top-0 z-50 backdrop-blur-md bg-opacity-90">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                            <div className="flex items-center justify-between h-16">
+                                <div className="flex items-center gap-2">
+                                    <div className="bg-blue-600 p-1.5 rounded-lg"><Icons.BarChart3 className="text-white" size={20} /></div>
+                                    <span className="text-lg font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-emerald-400">FinMaster</span>
+                                </div>
+                                <div className="flex items-center space-x-2">
+                                    <button onClick={() => setActiveTab('dashboard')} className={`p-2 rounded-lg transition-all ${activeTab === 'dashboard' ? 'bg-gray-800 text-white' : 'text-gray-400'}`}>
+                                        <Icons.TrendingUp size={20}/>
+                                    </button>
+                                    <button onClick={() => setActiveTab('calendar')} className={`p-2 rounded-lg transition-all ${activeTab === 'calendar' ? 'bg-gray-800 text-white' : 'text-gray-400'}`}>
+                                        <Icons.Calendar size={20}/>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </nav>
+
+                    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+                        <div className="mb-6 flex flex-col md:flex-row gap-4 justify-between md:items-end">
+                            <div>
+                                <h1 className="text-2xl font-bold text-white mb-1">{activeTab === 'dashboard' ? `${ticker}` : 'Calendars'}</h1>
+                                <p className="text-sm text-gray-400">{activeTab === 'dashboard' ? 'Dividends & Earnings Analysis' : 'Next 14 Days Events'}</p>
+                            </div>
+                            <form onSubmit={handleSearch} className="relative w-full md:w-80">
+                                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><Icons.Search className="h-5 w-5 text-gray-500" /></div>
+                                <input type="text" className="block w-full pl-10 pr-16 py-3 bg-gray-900 border border-gray-700 rounded-xl text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Ticker (e.g. KO)" value={searchInput} onChange={(e) => setSearchInput(e.target.value)}/>
+                                <button type="submit" className="absolute inset-y-1.5 right-1.5 px-3 bg-blue-600 text-white text-xs font-medium rounded-lg">Search</button>
+                            </form>
+                        </div>
+
+                        {activeTab === 'dashboard' && (loading ? <LoadingState /> : error ? <ErrorState message={error} /> : renderDashboard())}
+                        {activeTab === 'calendar' && renderCalendar()}
+                    </main>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
